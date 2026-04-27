@@ -1,0 +1,396 @@
+function onFormSubmit(e) { // PRIMER AÑO
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sheet = ss.getActiveSheet();
+    var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0] || [];
+    var row = e && e.range ? e.range.getRow() : sheet.getLastRow();
+    var values = sheet.getRange(row, 1, 1, sheet.getLastColumn()).getValues()[0] || [];
+
+    function norm(s) {
+      if (!s && s !== 0) return '';
+      s = s.toString();
+      return s.replace(/\r?\n|\t/g, ' ').replace(/[:]/g, '').replace(/\s+/g, ' ').trim();
+    }
+    
+    function baseKey(s) {
+      var x = (s || '').toLowerCase();
+      x = x.replace(/[:]/g, '')
+           .replace(/\bciclo\/especialidad\b/g, 'ciclo especialidad')
+           .replace(/\bespecialidad\b/g, 'especialidad')
+           .replace(/\bapellido\b/g, 'apellido')
+           .replace(/\bnombre\b/g, 'nombre')
+           .replace(/\bmadre\b/g, 'madre')
+           .replace(/\bpadre\b/g, 'padre')
+           .replace(/\balumno\b/g, 'alumno')
+           .replace(/\btutor\b/g, 'tutor')
+           .replace(/\btutora\b/g, 'tutora')
+           .replace(/\bcelular\b/g, 'celular')
+           .replace(/\btelefono\b/g, 'telefono');
+      return x;
+    }
+
+    var normHeaders = headers.map(h => norm(h || ''));
+    var baseKeys = normHeaders.map(h => baseKey(h));
+
+    // Buscar mails
+    var recipients = [];
+    for (var i = 0; i < baseKeys.length; i++) {
+      if (baseKeys[i].includes('mail') || baseKeys[i].includes('correo')) {
+        var v = values[i];
+        if (v && v.toString().includes('@')) recipients.push(v.toString().trim());
+      }
+    }
+
+    // Obtener nombre y apellido del estudiante
+    var apellidoEstudiante = "";
+    var nombreEstudiante = "";
+    for (var i = 0; i < baseKeys.length; i++) {
+      if (baseKeys[i].includes('apellido') && !baseKeys[i].includes("madre") && !baseKeys[i].includes("padre") && !baseKeys[i].includes("tutor")) {
+        apellidoEstudiante = values[i] || "";
+      }
+      if (baseKeys[i].includes('nombre') && !baseKeys[i].includes("madre") && !baseKeys[i].includes("padre") && !baseKeys[i].includes("tutor")) {
+        nombreEstudiante = values[i] || "";
+      }
+    }
+
+    // Crear documento
+    var titleBase = "Inscripción 2026 - Escuela Técnica 36 D.E. 15 - Alte. Brown";
+    var docName = titleBase + " - " + apellidoEstudiante + " " + nombreEstudiante;
+    var doc = DocumentApp.create(docName);
+    var body = doc.getBody();
+    
+    // Configurar márgenes más ajustados
+    body.setMarginTop(20);
+    body.setMarginBottom(20);
+    body.setMarginLeft(40);
+    body.setMarginRight(40);
+
+    // === TÍTULO ===
+    var titlePara = body.appendParagraph(titleBase);
+    titlePara.setHeading(DocumentApp.ParagraphHeading.HEADING1);
+    titlePara.setAlignment(DocumentApp.HorizontalAlignment.CENTER);
+    titlePara.setSpacingAfter(20);
+
+    // === LOGOS ===
+    try {
+      var logoPara = body.appendParagraph('');
+      logoPara.setAlignment(DocumentApp.HorizontalAlignment.CENTER);
+      
+      var logoColegio = DriveApp.getFileById('1SbXHQuX7_vVPBPu7sW_E72jHPbl3Nu6A').getBlob();
+      var logoCiudad = DriveApp.getFileById('1DojMRLOD69yLIakr92JXZoenhDZfSEKM').getBlob();
+      
+      var imgColegio = logoPara.appendInlineImage(logoColegio);
+      imgColegio.setWidth(150);
+      imgColegio.setHeight(120);
+      
+      logoPara.appendText('   ');
+      
+      var imgCiudad = logoPara.appendInlineImage(logoCiudad);
+      imgCiudad.setWidth(150);
+      imgCiudad.setHeight(80);
+      
+    } catch (errLogo) {
+      Logger.log("Error al insertar logos: " + errLogo);
+    }
+
+    body.appendParagraph("").setSpacingAfter(20);
+
+    // === DATOS DEL ESTUDIANTE ===
+    var tituloEstudiante = body.appendParagraph("DATOS DEL ESTUDIANTE");
+    tituloEstudiante.setHeading(DocumentApp.ParagraphHeading.HEADING2);
+    tituloEstudiante.setBold(true);
+    tituloEstudiante.setSpacingAfter(10);
+
+    // Crear tabla para datos del estudiante
+    var tablaEstudiante = body.appendTable();
+    tablaEstudiante.setBorderWidth(0);
+
+    // Recopilar datos del estudiante
+    var datosEstudiante = [];
+    
+    for (var i = 0; i < baseKeys.length; i++) {
+      var key = baseKeys[i];
+      var label = normHeaders[i];
+      var val = values[i];
+      
+      if (!val || val === "" || val === "-" || val === " " || 
+          label.toLowerCase().includes("puntuación") || 
+          label.toLowerCase().includes("marca temporal")) continue;
+      
+      var esCampoEstudiante = (
+        (i >= 1 && i <= 11) &&
+        (
+          key.includes("año") || 
+          key.includes("turno") || 
+          (key.includes("apellido") && !key.includes("madre") && !key.includes("padre") && !key.includes("tutor")) ||
+          (key.includes("nombre") && !key.includes("madre") && !key.includes("padre") && !key.includes("tutor")) ||
+          (key.includes("documento") && !key.includes("madre") && !key.includes("padre") && !key.includes("tutor")) ||
+          (key.includes("dni") && !key.includes("madre") && !key.includes("padre") && !key.includes("tutor")) ||
+          (key.includes("tipo de documento") && !key.includes("madre") && !key.includes("padre") && !key.includes("tutor")) ||
+          key.includes("mail alumno") ||
+          key.includes("nacionalidad") ||
+          key.includes("lugar de nacimiento") ||
+          key.includes("fecha de nacimiento") ||
+          (key.includes("domicilio") && !key.includes("madre") && !key.includes("padre") && !key.includes("tutor")) ||
+          key.includes("ciclo") ||
+          key.includes("especialidad")
+        )
+      );
+      
+      if (esCampoEstudiante && val && val !== "") {
+        if (label.toLowerCase().includes("fecha")) {
+          try {
+            var fecha = new Date(val);
+            if (!isNaN(fecha)) val = Utilities.formatDate(fecha, Session.getScriptTimeZone(), "dd/MM/yyyy");
+          } catch (e) {}
+        }
+        
+        if (label.includes("Domicilio, altura y departamento/unidad")) {
+          label = "Domicilio";
+        }
+        
+        datosEstudiante.push({
+          label: label,
+          value: norm(val.toString())
+        });
+      }
+    }
+
+    // Agregar filas a la tabla del estudiante
+    for (var i = 0; i < datosEstudiante.length; i++) {
+      var fila = tablaEstudiante.appendTableRow();
+      
+      var celdaLabel = fila.appendTableCell(datosEstudiante[i].label + ":");
+      celdaLabel.setWidth(180);
+      celdaLabel.setPaddingTop(1);
+      celdaLabel.setPaddingBottom(1);
+      celdaLabel.setPaddingLeft(0);
+      celdaLabel.setPaddingRight(15);
+      
+      var celdaValue = fila.appendTableCell(datosEstudiante[i].value);
+      celdaValue.setWidth(250);
+      celdaValue.setPaddingTop(1);
+      celdaValue.setPaddingBottom(1);
+      celdaValue.setPaddingLeft(0);
+      celdaValue.setPaddingRight(0);
+    }
+
+    body.appendParagraph("").setSpacingAfter(20);
+
+    // === DATOS DE RESPONSABLE LEGAL ===
+    var tituloResponsables = body.appendParagraph("DATOS DE RESPONSABLE LEGAL");
+    tituloResponsables.setHeading(DocumentApp.ParagraphHeading.HEADING2);
+    tituloResponsables.setBold(true);
+    tituloResponsables.setSpacingAfter(10);
+
+    // Recopilar datos de tutores
+    var apellidos = [];
+    var nombres = [];
+    var tiposDocumento = [];
+    var numerosDocumento = [];
+    var domicilios = [];
+    var celulares = [];
+    var mails = [];
+    
+    for (var i = 0; i < baseKeys.length; i++) {
+      var key = baseKeys[i];
+      var label = normHeaders[i];
+      var val = values[i];
+      
+      if (!val || val === "" || val === "-" || val === " ") continue;
+      
+      if (i >= 12) {
+        if (key.includes("apellido") && !key.includes("alumno")) {
+          apellidos.push({label: label, value: norm(val.toString()), index: i});
+        }
+        else if (key.includes("nombre") && !key.includes("alumno")) {
+          nombres.push({label: label, value: norm(val.toString()), index: i});
+        }
+        else if (key.includes("tipo de documento") && !key.includes("alumno")) {
+          tiposDocumento.push({label: label, value: norm(val.toString()), index: i});
+        }
+        else if ((key.includes("documento") || key.includes("dni")) && !key.includes("alumno") && !key.includes("tipo")) {
+          numerosDocumento.push({label: label, value: norm(val.toString()), index: i});
+        }
+        else if (key.includes("domicilio") && !key.includes("alumno")) {
+          domicilios.push({label: label, value: norm(val.toString()), index: i});
+        }
+        else if ((key.includes("celular") || key.includes("telefono")) && !key.includes("alumno")) {
+          celulares.push({label: label, value: norm(val.toString()), index: i});
+        }
+        else if (key.includes("mail") && !key.includes("alumno")) {
+          mails.push({label: label, value: norm(val.toString()), index: i});
+        }
+      }
+    }
+
+    // Títulos de responsables
+    var titulosPara = body.appendParagraph("MADRE / TUTORA LEGAL\t\t\t\t\tPADRE / TUTOR LEGAL");
+    titulosPara.setBold(true);
+    titulosPara.setSpacingAfter(8);
+
+    // Datos para madre y padre
+    var datosMadre = [
+      { etiqueta: "Apellido", valor: apellidos.length >= 1 ? apellidos[0].value : "-" },
+      { etiqueta: "Nombre", valor: nombres.length >= 1 ? nombres[0].value : "-" },
+      { etiqueta: "Celular", valor: celulares.length >= 1 ? celulares[0].value : "-" },
+      { etiqueta: "Mail", valor: mails.length >= 1 ? mails[0].value : "-" },
+      { etiqueta: "Domicilio", valor: domicilios.length >= 1 ? domicilios[0].value : "-" },
+      { etiqueta: "Tipo documento", valor: tiposDocumento.length >= 1 ? tiposDocumento[0].value : "-" },
+      { etiqueta: "N° documento", valor: numerosDocumento.length >= 1 ? numerosDocumento[0].value : "-" }
+    ];
+
+    var datosPadre = [
+      { etiqueta: "Apellido", valor: apellidos.length >= 2 ? apellidos[1].value : "-" },
+      { etiqueta: "Nombre", valor: nombres.length >= 2 ? nombres[1].value : "-" },
+      { etiqueta: "Celular", valor: celulares.length >= 2 ? celulares[1].value : "-" },
+      { etiqueta: "Mail", valor: mails.length >= 2 ? mails[1].value : "-" },
+      { etiqueta: "Domicilio", valor: domicilios.length >= 2 ? domicilios[1].value : "-" },
+      { etiqueta: "Tipo documento", valor: tiposDocumento.length >= 2 ? tiposDocumento[1].value : "-" },
+      { etiqueta: "N° documento", valor: numerosDocumento.length >= 2 ? numerosDocumento[1].value : "-" }
+    ];
+
+    // === CONFIGURACIÓN DE POSICIONES - AJUSTA ESTOS VALORES ===
+    
+    // POSICIONES DE LOS CAMPOS (etiquetas)
+    var posicionesCamposPadre = {
+      "Apellido": 67,
+      "Nombre": 66,  
+      "Celular": 67.3,
+      "Mail": 59,
+      "Domicilio": 70.8,
+      "Tipo documento": 67,
+      "N° documento": 63.5
+    };
+    
+    // POSICIONES DE LOS REGISTROS (valores) DEL PADRE
+    var posicionesRegistrosPadre = {
+      "Apellido": 96,
+      "Nombre": 94.7,
+      "Celular": 98.2,
+      "Mail": 91.2,
+      "Domicilio": 96.7,
+      "Tipo documento": 87.7,
+      "N° documento": 85.7
+    };
+    
+    // POSICIONES DE LOS REGISTROS (valores) DE LA MADRE
+    var posicionesRegistrosMadre = {
+      "Apellido": 27,
+      "Nombre": 24.5,
+      "Celular": 28,
+      "Mail": 31,
+      "Domicilio": 26.7,
+      "Tipo documento": 20.6,
+      "N° documento": 21.3
+    };
+    
+    var longitudEtiquetaMadre = 16;
+
+    // Mostrar datos - Con control individual para registros
+    for (var i = 0; i < datosMadre.length; i++) {
+      var campo = datosMadre[i].etiqueta;
+      var lineaCompleta = "";
+      
+      // MADRE (IZQUIERDA) - CON CONTROL DE REGISTROS
+      var etiquetaMadre = datosMadre[i].etiqueta + ":";
+      while (etiquetaMadre.length < longitudEtiquetaMadre) {
+        etiquetaMadre += " ";
+      }
+      lineaCompleta += etiquetaMadre;
+      
+      // REGISTRO MADRE - con posición individual
+      var registroMadre = datosMadre[i].valor;
+      var longitudActualMadre = lineaCompleta.length;
+      var posicionRegistroMadre = posicionesRegistrosMadre[campo];
+      var espaciosRegistroMadre = posicionRegistroMadre - longitudActualMadre;
+      
+      for (var j = 0; j < espaciosRegistroMadre; j++) {
+        lineaCompleta += " ";
+      }
+      lineaCompleta += registroMadre;
+      
+      // POSICIÓN DEL CAMPO PADRE
+      var longitudActual = lineaCompleta.length;
+      var posicionCampoPadre = posicionesCamposPadre[campo];
+      var espaciosCampoPadre = posicionCampoPadre - longitudActual;
+      
+      for (var j = 0; j < espaciosCampoPadre; j++) {
+        lineaCompleta += " ";
+      }
+      
+      // PADRE (DERECHA) - CON CONTROL DE REGISTROS
+      var etiquetaPadre = datosPadre[i].etiqueta + ":";
+      while (etiquetaPadre.length < 16) {
+        etiquetaPadre += " ";
+      }
+      lineaCompleta += etiquetaPadre;
+      
+      // REGISTRO PADRE - con posición individual
+      var registroPadre = datosPadre[i].valor;
+      var longitudActualPadre = lineaCompleta.length;
+      var posicionRegistroPadre = posicionesRegistrosPadre[campo];
+      var espaciosRegistroPadre = posicionRegistroPadre - longitudActualPadre;
+      
+      for (var j = 0; j < espaciosRegistroPadre; j++) {
+        lineaCompleta += " ";
+      }
+      lineaCompleta += registroPadre;
+      
+      var lineaPara = body.appendParagraph(lineaCompleta);
+      lineaPara.setSpacingAfter(0);
+      lineaPara.setLineSpacing(1);
+    }
+
+    body.appendParagraph("").setSpacingAfter(20);
+
+    doc.saveAndClose();
+
+    var pdf = DriveApp.getFileById(doc.getId()).getAs('application/pdf');
+    var subject = "Inscripción 2026 - Escuela Técnica 36 - " + apellidoEstudiante + " " + nombreEstudiante; // El titulo
+    var bodyText = "Estimado/a:\n\nAdjuntamos el comprobante de inscripción en PDF.\n\nSaludos cordiales,\nEscuela Técnica 36 D.E. 15";
+    
+    // === ENVÍO DE EMAIL DESDE FEDE.L.BOUZON@GMAIL.COM ===
+    if (recipients.length > 0) {
+      try {
+        // Especificar el remitente deseado
+        var remitente = "et36.inscripciones@gmail.com"; // EL Mail de donde sale        
+        // Enviar usando GmailApp con el remitente especificado
+        GmailApp.sendEmail(recipients.join(","), subject, bodyText, {
+          from: remitente,
+          attachments: [pdf],
+          name: "Escuela Técnica 36 - Inscripciones" // Nombre que aparecerá como remitente
+        });
+        
+        Logger.log("✅ Email enviado exitosamente desde: " + remitente);
+        Logger.log("📧 Destinatarios: " + recipients.join(", "));
+        
+      } catch (emailError) {
+        Logger.log("❌ Error con GmailApp: " + emailError.toString());
+        
+        // Respaldar con MailApp (usará el email que autorizó el script)
+        try {
+          MailApp.sendEmail({
+            to: recipients.join(","),
+            subject: subject,
+            body: bodyText,
+            attachments: [pdf]
+          });
+          Logger.log("✅ Email enviado con respaldo (desde cuenta autorizadora)");
+        } catch (backupError) {
+          Logger.log("❌ Error también con respaldo: " + backupError.toString());
+        }
+      }
+    } else {
+      Logger.log("⚠️ No se encontraron destinatarios de email");
+    }
+    
+    // Eliminar el doc temporal
+    DriveApp.getFileById(doc.getId()).setTrashed(true);
+    
+    Logger.log("Documento creado exitosamente");
+
+  } catch (err) {
+    Logger.log("Error en onFormSubmit: " + err.toString());
+  }
+}
